@@ -28,9 +28,14 @@ INSTALLER = MCP_DIR / "install_mcp.py"
 SERVER = MCP_DIR / "openvsp_mcp_server.py"
 PYTHON = sys.executable
 
+def _has_vspaero(root: str | Path) -> bool:
+    p = Path(root)
+    return (p / "vspaero.exe").is_file() or (p / "vspaero").is_file()
+
+
 DEFAULT_OPENVSP_ROOT = r"<OPENVSP_ROOT>"
 OPENVSP_ROOT = os.environ.get("OPENVSP_ROOT") or DEFAULT_OPENVSP_ROOT
-if not Path(OPENVSP_ROOT, "vspaero.exe").is_file():
+if not _has_vspaero(OPENVSP_ROOT):
     pytestmark = pytest.mark.skip(
         reason="未找到 OpenVSP 安装目录（可用 OPENVSP_ROOT 指定），跳过安装器测试")
     OPENVSP_ROOT = DEFAULT_OPENVSP_ROOT
@@ -119,7 +124,7 @@ def test_print_command_json(tmp_path):
     assert Path(detected["server"]).is_file()
     assert Path(detected["python"]).is_file()
     assert detected["openvsp_root"] is not None
-    assert Path(detected["openvsp_root"], "vspaero.exe").is_file()
+    assert _has_vspaero(detected["openvsp_root"])
     assert "--install --target all" in payload["install_command"]
     assert "--json" in payload["install_command"]
 

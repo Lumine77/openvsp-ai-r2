@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """翼型库与自动选择。
 
 数据来源优先级：
@@ -48,6 +48,8 @@ def _candidate_paths() -> list[Path]:
 
 def _naca4(name: str) -> dict[str, Any] | None:
     digits = re.sub(r"\D", "", name)
+    if len(digits) == 5 and digits.startswith("230"):
+        return _naca5_230xx(name, digits)
     if len(digits) != 4:
         return None
     m = int(digits[0]) / 100.0
@@ -71,9 +73,9 @@ def _naca4(name: str) -> dict[str, Any] | None:
             yc = m / ((1 - p) ** 2) * ((1 - 2 * p) + 2 * p * x - x * x)
             dy = 2.0 * m / ((1 - p) ** 2) * (p - x)
         theta = math.atan(dy)
-        xu = x - yt * math.sin(theta)
+        xu = min(1.0, max(0.0, x - yt * math.sin(theta)))
         yu = yc + yt * math.cos(theta)
-        xl = x + yt * math.sin(theta)
+        xl = min(1.0, max(0.0, x + yt * math.sin(theta)))
         yl = yc - yt * math.cos(theta)
         upper.append([round(xu, 5), round(yu, 5)])
         lower.append([round(xl, 5), round(yl, 5)])
@@ -89,10 +91,50 @@ def _naca4(name: str) -> dict[str, Any] | None:
     }
 
 
+def _naca5_230xx(name: str, digits: str) -> dict[str, Any] | None:
+    """Standard NACA 230xx 5-digit airfoil (NACA TR 537: p=0.15, m=0.2025, k1=15.957)."""
+    t = int(digits[3:]) / 100.0
+    if t <= 0 or t > 0.3:
+        return None
+    m_c = 0.2025
+    k1 = 15.957
+    upper: list[list[float]] = []
+    lower: list[list[float]] = []
+    max_yc = 0.0
+    for i in range(41):
+        x = round(i / 40.0, 5)
+        yt = 5.0 * t * (0.2969 * math.sqrt(x) - 0.1260 * x - 0.3516 * x * x
+                        + 0.2843 * x ** 3 - 0.1015 * x ** 4)
+        if x < m_c:
+            yc = (k1 / 6.0) * (x ** 3 - 3.0 * m_c * x * x + m_c * m_c * (3.0 - m_c) * x)
+            dy = (k1 / 6.0) * (3.0 * x * x - 6.0 * m_c * x + m_c * m_c * (3.0 - m_c))
+        else:
+            yc = (k1 * (m_c ** 3) / 6.0) * (1.0 - x)
+            dy = -(k1 * (m_c ** 3) / 6.0)
+        max_yc = max(max_yc, yc)
+        theta = math.atan(dy)
+        xu = min(1.0, max(0.0, x - yt * math.sin(theta)))
+        yu = yc + yt * math.cos(theta)
+        xl = min(1.0, max(0.0, x + yt * math.sin(theta)))
+        yl = yc - yt * math.cos(theta)
+        upper.append([round(xu, 5), round(yu, 5)])
+        lower.append([round(xl, 5), round(yl, 5)])
+    return {
+        "id": 0,
+        "name": name.upper(),
+        "thickness_pct": t * 100.0,
+        "camber_pct": round(max_yc * 100.0, 2),
+        "camber_pos_pct": 15.0,
+        "upper": upper,
+        "lower": lower,
+        "source": "builtin-naca5",
+    }
+
+
 def _builtin_library() -> list[dict[str, Any]]:
     result = []
-    for name in ("NACA0009", "NACA0012", "NACA2412", "NACA4412",
-                 "NACA23012", "NACA64012", "NACA65012"):
+    for name in ("NACA0009", "NACA0012", "NACA0015", "NACA2412", "NACA2415",
+                 "NACA4412", "NACA4415", "NACA23012"):
         item = _naca4(name)
         if item:
             result.append(item)

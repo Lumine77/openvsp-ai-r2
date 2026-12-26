@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenVSP AI R2 · 自然语言驱动飞行器概念设计工作台</title>
+  <meta name="description" content="基于 OpenVSP 3.51.3 + VSPAERO + DeepSeek/OpenAI 兼容大模型的飞行器参数化概念设计、气动求解、遗传算法优化与中文 Word 设计报告生成系统。">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M14 2L25 22L14 17.5L3 22L14 2Z' fill='%230b5cad'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <svg class="brand-mark" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+        <path d="M14 2L25 22L14 17.5L3 22L14 2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M14 2V17.5" stroke="currentColor" stroke-width="1.6"/>
+      </svg>
+      <div>
+        <h1>OpenVSP AI R2</h1>
+        <p class="subtitle">自然语言模型驱动的飞行器概念设计工作台</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="engine-status" id="engineStatus">
+        <span class="status-indicator" id="engineDot"></span>
+        <span id="engineText">正在检测 OpenVSP 引擎...</span>
+      </div>
+      <div class="run-switcher">
+        <label for="runSelect">方案浏览</label>
+        <select id="runSelect" aria-label="选择已生成或复现的飞行器设计方案"></select>
+      </div>
+      <button type="button" class="btn btn-secondary" id="btnMcpModal">MCP 调用配置</button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <!-- 左侧：AI 设计控制面板（完整复现 AIDesignWindow.cpp） -->
+    <section class="panel control-panel" aria-label="AI 飞行器设计控制面板">
+      <div class="panel-section">
+        <div class="section-head">
+          <h2>大模型与运行配置</h2>
+          <label class="toggle-inline" for="offlineToggle" title="勾选后使用内置规则引擎与 OpenVSP/VSPAERO，无需 API Key">
+            <input type="checkbox" id="offlineToggle" checked>
+            <span>离线规则模式</span>
+          </label>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="providerSelect">服务商</label>
+            <select id="providerSelect"></select>
+          </div>
+          <div class="field">
+            <label for="baseUrlInput">请求地址 (Base URL)</label>
+            <input type="text" id="baseUrlInput" placeholder="https://api.deepseek.com">
+          </div>
+        </div>
+
+        <div class="form-grid-model">
+          <div class="field">
+            <label for="apiKeyInput">API Key <span class="hint-inline">仅子进程内存注入，不落盘</span></label>
+            <input type="password" id="apiKeyInput" autocomplete="off" placeholder="留空则使用离线规则模式">
+          </div>
+          <div class="field field-btn">
+            <label>&nbsp;</label>
+            <button type="button" class="btn btn-secondary" id="btnFetchModels">获取模型列表</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="modelInput">模型 ID</label>
+          <div class="combo-wrap">
+            <input type="text" id="modelInput" list="modelDatalist" placeholder="deepseek-flash">
+            <datalist id="modelDatalist"></datalist>
+          </div>
+          <p class="field-note" id="modelHint">支持 OpenAI 兼容协议（DeepSeek / 智谱 GLM / Kimi / OpenAI）；留空 API Key 自动使用离线规则 sizing + OpenVSP/VSPAERO。</p>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-head">
+          <h2>自然语言设计需求</h2>
+          <span class="section-meta">SI 单位 · 支持四类布局</span>
+        </div>
+
+        <div class="preset-chips" id="presetChips" aria-label="典型设计需求预设"></div>
+
+        <div class="field">
+          <textarea id="promptInput" rows="4" placeholder="例如：设计一架最大起飞重量 50 kg、飞行高度 1000 m、巡航速度 25 m/s 的大展弦比固定翼无人机，采用 V 尾和电动机，生成 OpenVSP 模型并完成气动计算与设计报告。"></textarea>
+        </div>
+
+        <div class="upload-row">
+          <div class="upload-group">
+            <input type="file" id="docUploadInput" accept=".docx,.pdf,.xlsx,.xls,.txt,.md,.csv" multiple hidden>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnUploadDoc">上传技术文档…</button>
+            <span class="upload-summary" id="docSummary">未上传文档（Word/PDF/Excel/TXT）</span>
+            <button type="button" class="btn-link" id="btnClearDocs" hidden>清空</button>
+          </div>
+          <div class="upload-group">
+            <input type="file" id="caseUploadInput" accept=".vsp3" hidden>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnUploadCase">上传案例 .vsp3…</button>
+            <span class="upload-summary" id="caseSummary">未指定基线案例</span>
+            <button type="button" class="btn-link" id="btnClearCase" hidden>清空</button>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button type="button" class="btn btn-primary" id="btnStartDesign">开始设计</button>
+          <button type="button" class="btn btn-secondary" id="btnModifyDesign" title="基于当前已加载方案的 .vsp3 模型进行自然语言迭代修改">修改当前设计</button>
+          <button type="button" class="btn btn-secondary" id="btnRunGa" title="按当前工况调用遗传算法寻优升阻比">遗传算法优化</button>
+          <button type="button" class="btn btn-danger" id="btnStopRun" disabled>停止</button>
+        </div>
+        <div class="run-status-bar" id="runStatusBar">就绪。可直接浏览右侧已复现的四布局/GA 模型，或输入需求启动真实 OpenVSP + VSPAERO 设计。</div>
+      </div>
+
+      <div class="panel-section log-section">
+        <div class="section-head">
+          <h2>实时运行日志</h2>
+          <button type="button" class="btn-link" id="btnClearLogs">清屏</button>
+        </div>
+        <div class="log-console" id="logConsole" role="log" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 右侧：3D 几何视口、核心气动指标与报告交付 -->
+    <section class="panel workspace-panel" aria-label="三维几何与气动分析工作区">
+      <div class="viewport-card">
+        <div class="viewport-header">
+          <div>
+            <h2 id="activeRunTitle">三维气动外形视口</h2>
+            <span class="viewport-subtitle" id="activeRunMeta">等待加载 OpenVSP STL 模型</span>
+          </div>
+          <div class="viewport-toolbar">
+            <button type="button" class="vp-btn active" data-view="iso">等轴测</button>
+            <button type="button" class="vp-btn" data-view="top">俯视</button>
+            <button type="button" class="vp-btn" data-view="side">侧视</button>
+            <button type="button" class="vp-btn" data-view="front">前视</button>
+            <button type="button" class="vp-btn" id="btnToggleWire">线框</button>
+          </div>
+        </div>
+        <div class="viewport-stage">
+          <canvas id="stlCanvas" width="900" height="440"></canvas>
+          <div class="viewport-overlay-bl" id="meshStats">拖拽旋转 · 滚轮缩放</div>
+          <div class="viewport-empty" id="viewportEmpty">暂无三维模型，请先选择方案或启动设计</div>
+        </div>
+      </div>
+
+      <!-- 核心指标栏 -->
+      <div class="metrics-strip" id="metricsStrip" aria-label="核心气动与几何指标">
+        <div class="metric-cell">
+          <span class="metric-label">翼面积 S</span>
+          <span class="metric-value" id="mArea">—</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">翼展 b</span>
+          <span class="metric-value" id="mSpan">—</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">最大升力 CLmax</span>
+          <span class="metric-value" id="mClmax">—</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">最大升阻比 (L/D)max</span>
+          <span class="metric-value" id="mLdmax">—</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">静稳定裕度 SM</span>
+          <span class="metric-value" id="mSm">—</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">经验准则状态</span>
+          <span class="metric-value" id="mCriteria">—</span>
+        </div>
+      </div>
+
+      <!-- 分析详情标签页 -->
+      <div class="detail-tabs">
+        <div class="tab-nav" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="charts" role="tab">气动曲线 (VSPAERO)</button>
+          <button type="button" class="tab-btn" data-tab="geometry" role="tab">几何与翼型参数</button>
+          <button type="button" class="tab-btn" data-tab="criteria" role="tab">稳定性与设计准则</button>
+          <button type="button" class="tab-btn" data-tab="artifacts" role="tab">文件交付与报告</button>
+        </div>
+
+        <div class="tab-pane active" id="tab-charts">
+          <div class="charts-grid" id="chartsGrid">
+            <div class="chart-box">
+              <h3>升力系数曲线 CL - α</h3>
+              <canvas id="chartClAlpha" width="380" height="220"></canvas>
+            </div>
+            <div class="chart-box">
+              <h3>升阻比曲线 L/D - α</h3>
+              <canvas id="chartLdAlpha" width="380" height="220"></canvas>
+            </div>
+            <div class="chart-box">
+              <h3>阻力极曲线 CL - CD</h3>
+              <canvas id="chartPolar" width="380" height="220"></canvas>
+            </div>
+          </div>
+          <div class="report-figures" id="reportFigures"></div>
+        </div>
+
+        <div class="tab-pane" id="tab-geometry">
+          <div class="table-wrap" id="geometryTableWrap">
+            <p class="empty-note">选择一个已完成的方案以查看部件几何参数。</p>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-criteria">
+          <div id="criteriaPanel">
+            <p class="empty-note">选择一个已完成的方案以查看稳定性导数与经验准则评估。</p>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-artifacts">
+          <div class="deliverables-bar" id="deliverablesBar"></div>
+          <div class="files-list" id="filesList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="disclaimer-bar">
+    研究型概念设计辅助工具（OpenVSP 3.51.3 + VSPAERO 低阶势流法）。气动与稳定性结果仅供概念阶段参考，不可替代 CFD、风洞、结构强度分析或适航放行。
+  </footer>
+
+  <!-- MCP 配置弹窗 -->
+  <div class="modal-backdrop" id="mcpModal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+      <div class="modal-header">
+        <h2 id="mcpModalTitle">OpenVSP AI R2 · MCP 服务器接入配置</h2>
+        <button type="button" class="btn-link" id="btnCloseMcp">关闭</button>
+      </div>
+      <div class="modal-body">
+        <p class="field-note">可直接复制以下提示词或标准 <code>mcpServers</code> JSON 配置给支持 MCP stdio 协议的 Agent / IDE：</p>
+        <div class="mcp-block">
+          <div class="mcp-block-head">
+            <span>Agent 调用提示词</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btnCopyMcpPrompt">复制提示词</button>
+          </div>
+          <pre id="mcpPromptPre">加载中...</pre>
+        </div>
+        <div class="mcp-block">
+          <div class="mcp-block-head">
+            <span>标准 mcpServers JSON</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btnCopyMcpJson">复制 JSON</button>
+          </div>
+          <pre id="mcpJsonPre">加载中...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

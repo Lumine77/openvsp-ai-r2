@@ -161,8 +161,9 @@ def detect_server(args) -> Path:
 
 def _is_openvsp_root(path: Path) -> bool:
     try:
-        return (path / "vspaero.exe").is_file() or (
-            path / "vsp.exe").is_file() and (path / "python").is_dir()
+        has_vspaero = (path / "vspaero.exe").is_file() or (path / "vspaero").is_file()
+        has_vsp = (path / "vsp.exe").is_file() or (path / "vsp").is_file()
+        return has_vspaero or (has_vsp and (path / "python").is_dir())
     except OSError:
         return False
 
@@ -174,7 +175,7 @@ def detect_openvsp_root(explicit, server: Path):
         candidate = Path(explicit).expanduser().resolve()
         if _is_openvsp_root(candidate):
             return candidate, notes
-        notes.append("--openvsp-root 指向的目录缺少 vspaero.exe/vsp.exe: %s" % candidate)
+        notes.append("--openvsp-root 指向的目录缺少 vspaero/vsp: %s" % candidate)
         return None, notes
 
     env_root = os.environ.get("OPENVSP_ROOT")
@@ -182,7 +183,7 @@ def detect_openvsp_root(explicit, server: Path):
         candidate = Path(env_root).expanduser()
         if _is_openvsp_root(candidate):
             return candidate.resolve(), notes
-        notes.append("环境变量 OPENVSP_ROOT 不可用（缺少 vspaero.exe）: %s" % env_root)
+        notes.append("环境变量 OPENVSP_ROOT 不可用（缺少 vspaero）: %s" % env_root)
 
     # 1) 从 server 目录向上查找
     for parent in server.parents:
@@ -200,22 +201,32 @@ def detect_openvsp_root(explicit, server: Path):
                 return child, notes
 
     # 3) 已知默认位置
-    for candidate_text in KNOWN_OPENVSP_ROOTS:
+    extra_known = (
+        () if os.name == "nt" else (
+            "/opt/OpenVSP",
+            str(Path.home() / "OpenVSP-3.51.3" / "opt" / "OpenVSP"),
+            str(Path.home() / "OpenVSP-3.51.3"),
+        )
+    )
+    for candidate_text in tuple(KNOWN_OPENVSP_ROOTS) + extra_known:
+        if not candidate_text:
+            continue
         candidate = Path(candidate_text)
         if _is_openvsp_root(candidate):
             return candidate, notes
 
     # 4) 常见盘符顶层 OpenVSP* 目录（有限深度，避免全盘扫描）
-    for drive in ("C:\\", "D:\\", "E:\\"):
-        root_dir = Path(drive)
-        if not root_dir.is_dir():
-            continue
-        try:
-            for child in root_dir.glob("OpenVSP*"):
-                if child.is_dir() and _is_openvsp_root(child):
-                    return child, notes
-        except OSError:
-            continue
+    if os.name == "nt":
+        for drive in ("C:\\", "D:\\", "E:\\"):
+            root_dir = Path(drive)
+            if not root_dir.is_dir():
+                continue
+            try:
+                for child in root_dir.glob("OpenVSP*"):
+                    if child.is_dir() and _is_openvsp_root(child):
+                        return child, notes
+            except OSError:
+                continue
     return None, notes
 
 

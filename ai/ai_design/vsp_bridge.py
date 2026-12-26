@@ -79,19 +79,44 @@ _OPENVSP_MODULE: Any = None
 _OPENVSP_ROOT: str | None = None
 
 
+def _find_executable(folder: Path, name: str) -> Path | None:
+    """在目录中查找可执行文件（跨平台兼容 Windows .exe 与 Linux/macOS 无后缀）。"""
+    names = (f"{name}.exe", name) if os.name == "nt" else (name, f"{name}.exe")
+    for candidate_name in names:
+        candidate = folder / candidate_name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _candidate_openvsp_roots() -> list[str]:
     candidates: list[str] = []
     for env_name in ("OPENVSP_ROOT", "VSP_ROOT", "OPENVSP_HOME"):
         value = os.environ.get(env_name)
         if value:
             candidates.append(value)
-    candidates.extend([
-        r"C:\OpenVSP-3.51.3-win64",
-        r"D:\OpenVSP-3.51.3-win64",
-    ])
-    for pattern in (r"C:\OpenVSP-*", r"D:\OpenVSP-*",
-                    r"C:\Program Files\OpenVSP*"):
-        candidates.extend(sorted(glob.glob(pattern), reverse=True))
+    if os.name == "nt":
+        candidates.extend([
+            r"C:\OpenVSP-3.51.3-win64",
+            r"D:\OpenVSP-3.51.3-win64",
+        ])
+        for pattern in (r"C:\OpenVSP-*", r"D:\OpenVSP-*",
+                        r"C:\Program Files\OpenVSP*"):
+            candidates.extend(sorted(glob.glob(pattern), reverse=True))
+    else:
+        home = str(Path.home())
+        candidates.extend([
+            "/opt/OpenVSP",
+            os.path.join(home, "OpenVSP-3.51.3", "opt", "OpenVSP"),
+            os.path.join(home, "OpenVSP-3.51.3"),
+            "/usr/local/OpenVSP",
+        ])
+        for pattern in (
+            os.path.join(home, "OpenVSP-*", "opt", "OpenVSP"),
+            os.path.join(home, "OpenVSP-*"),
+            "/opt/OpenVSP*",
+        ):
+            candidates.extend(sorted(glob.glob(pattern), reverse=True))
     seen: list[str] = []
     for item in candidates:
         if item and item not in seen:
@@ -100,14 +125,14 @@ def _candidate_openvsp_roots() -> list[str]:
 
 
 def find_openvsp_root(root_hint: str | None = None) -> str | None:
-    """定位 OpenVSP 安装目录（包含 vspaero.exe 的目录）。"""
+    """定位 OpenVSP 安装目录（包含 vspaero / vspaero.exe 的目录）。"""
     candidates: list[str] = []
     if root_hint:
         candidates.append(root_hint)
     candidates.extend(_candidate_openvsp_roots())
     for candidate in candidates:
         folder = Path(candidate)
-        if folder.is_dir() and (folder / "vspaero.exe").is_file():
+        if folder.is_dir() and _find_executable(folder, "vspaero") is not None:
             return str(folder.resolve())
     return None
 
@@ -120,7 +145,7 @@ def ensure_openvsp(root_hint: str | None = None) -> Any:
     root = find_openvsp_root(root_hint)
     if root is None:
         raise VSPError(
-            "未找到 OpenVSP 安装目录（需要包含 vspaero.exe）。"
+            "未找到 OpenVSP 安装目录（需要包含 vspaero / vspaero.exe）。"
             "请设置环境变量 OPENVSP_ROOT 或在配置 vsp.openvsp_root 指定。")
     _OPENVSP_ROOT = root
     py_root = Path(root) / "python"
@@ -224,9 +249,9 @@ class VSPBridge:
     def vspaero_path(self) -> str:
         if self.vspaero_exe and Path(self.vspaero_exe).is_file():
             return str(Path(self.vspaero_exe))
-        candidate = Path(self.root) / "vspaero.exe"
-        if not candidate.is_file():
-            raise VSPError(f"未找到 vspaero.exe: {candidate}")
+        candidate = _find_executable(Path(self.root), "vspaero")
+        if candidate is None:
+            raise VSPError(f"未找到 vspaero / vspaero.exe: {Path(self.root)}")
         return str(candidate)
 
     def _log(self, level: str, message: object) -> None:

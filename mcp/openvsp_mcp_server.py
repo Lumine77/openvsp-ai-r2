@@ -348,15 +348,34 @@ class Config:
         return path
 
 
+def _find_binary(folder: Path | str | None, name: str) -> Path | None:
+    if not folder:
+        return None
+    base = Path(folder)
+    names = (f"{name}.exe", name) if os.name == "nt" else (name, f"{name}.exe")
+    for candidate_name in names:
+        candidate = base / candidate_name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def resolve_config() -> Config:
     env = os.environ
     here = Path(__file__).resolve().parent
 
     root = (env.get("OPENVSP_ROOT") or "").strip()
     if not root:
-        for candidate in (DEFAULT_OPENVSP_ROOT, r"C:\OpenVSP-3.51.3-win64",
-                          r"C:\Program Files\OpenVSP"):
-            if Path(candidate).is_dir():
+        candidates = (
+            (DEFAULT_OPENVSP_ROOT, r"C:\OpenVSP-3.51.3-win64",
+             r"C:\Program Files\OpenVSP")
+            if os.name == "nt"
+            else (DEFAULT_OPENVSP_ROOT, "/opt/OpenVSP",
+                  str(Path.home() / "OpenVSP-3.51.3" / "opt" / "OpenVSP"),
+                  str(Path.home() / "OpenVSP-3.51.3"))
+        )
+        for candidate in candidates:
+            if candidate and Path(candidate).is_dir():
                 root = candidate
                 break
     if not root:
@@ -1476,8 +1495,8 @@ class Engine:
             "openvsp": {
                 "available": False,
                 "root_exists": Path(self.cfg.root).is_dir(),
-                "vsp_exe": str(Path(self.cfg.root) / "vsp.exe") if Path(self.cfg.root, "vsp.exe").is_file() else None,
-                "vspaero_exe": str(Path(self.cfg.root) / "vspaero.exe") if Path(self.cfg.root, "vspaero.exe").is_file() else None,
+                "vsp_exe": str(p) if (p := _find_binary(self.cfg.root, "vsp")) else None,
+                "vspaero_exe": str(p) if (p := _find_binary(self.cfg.root, "vspaero")) else None,
                 "vspaero_available": False,
             },
             "ai_design": {"available": False, "path": self.cfg.ai_dir},
@@ -1499,7 +1518,7 @@ class Engine:
                 vspaero_path = vsp.GetVSPAEROPath()
                 info["openvsp"]["vspaero_path"] = vspaero_path
                 info["openvsp"]["vspaero_available"] = bool(
-                    vspaero_path and Path(vspaero_path, "vspaero.exe").is_file())
+                    _find_binary(vspaero_path, "vspaero") or _find_binary(self.cfg.root, "vspaero"))
             except Exception as exc:  # noqa: BLE001
                 info["openvsp"]["vspaero_error"] = str(exc)
         except ToolError as exc:
@@ -2030,17 +2049,13 @@ class Engine:
         try:
             vsp = self._ensure_vsp()
             package = vsp.GetVSPAEROPath()
-            candidate = Path(package) / "vspaero.exe" if package else None
-            if candidate and candidate.is_file():
-                exe = candidate
+            exe = _find_binary(package, "vspaero")
         except Exception:  # noqa: BLE001
             exe = None
         if exe is None:
-            candidate = Path(self.cfg.root) / "vspaero.exe"
-            if candidate.is_file():
-                exe = candidate
+            exe = _find_binary(self.cfg.root, "vspaero")
         if exe is None:
-            _log(_WARN, "找不到 vspaero.exe，跳过 -stab 稳定导数计算")
+            _log(_WARN, "找不到 vspaero，跳过 -stab 稳定导数计算")
             return False
         env = os.environ.copy()
         env["PATH"] = str(Path(self.cfg.root)) + os.pathsep + env.get("PATH", "")

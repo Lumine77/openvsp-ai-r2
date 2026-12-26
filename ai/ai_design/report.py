@@ -367,7 +367,8 @@ def generate_figures(rows: list[dict[str, Any]], figures_dir: Path,
             logger.warn(f"matplotlib 不可用，跳过报告插图: {exc}")
         return figures
     plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei",
-                                       "Noto Sans CJK SC", "DejaVu Sans"]
+                                       "WenQuanYi Zen Hei", "Noto Sans CJK SC",
+                                       "Noto Serif CJK SC", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     figures_dir.mkdir(parents=True, exist_ok=True)
 
@@ -462,7 +463,8 @@ def generate_ga_convergence_figure(history: Any, figures_dir: Path,
             logger.warn(f"matplotlib 不可用，跳过 GA 收敛图: {exc}")
         return figures
     plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei",
-                                       "Noto Sans CJK SC", "DejaVu Sans"]
+                                       "WenQuanYi Zen Hei", "Noto Sans CJK SC",
+                                       "Noto Serif CJK SC", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
     figures_dir.mkdir(parents=True, exist_ok=True)
     fig, ax = plt.subplots(figsize=(6.2, 3.6))
